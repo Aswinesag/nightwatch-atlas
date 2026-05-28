@@ -3,21 +3,17 @@ import json
 import time
 import uuid
 import os
-import logging
-from kafka import KafkaProducer
-from dotenv import load_dotenv
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 from datetime import datetime
 from typing import Optional, Tuple
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("harvester-opensky")
 
-load_dotenv()
-
-USERNAME = os.getenv("OPENSKY_USER")
-PASSWORD = os.getenv("OPENSKY_PASS")
-API_KEY = os.getenv("OPENSKY_API_KEY")
+USERNAME = config.OPENSKY_USER
+PASSWORD = config.OPENSKY_PASS
+API_KEY = config.OPENSKY_API_KEY
 OPENSKY_CLIENT_ID = os.getenv("OPENSKY_CLIENT_ID")
 OPENSKY_CLIENT_SECRET = os.getenv("OPENSKY_CLIENT_SECRET")
 OPENSKY_CREDENTIALS_FILE = os.getenv("OPENSKY_CREDENTIALS_FILE", "/app/credentials.json")
@@ -32,10 +28,7 @@ session.headers.update(
     }
 )
 
-producer = KafkaProducer(
-    bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092"),
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+producer = get_producer()
 
 # OpenSky API endpoints
 URL_ALL_STATES = "https://opensky-network.org/api/states/all"

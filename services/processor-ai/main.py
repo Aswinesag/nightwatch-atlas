@@ -1,13 +1,14 @@
 import sys
 import os
 import signal
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', 'packages'))
-import messaging.kafka
-from messaging.kafka import get_consumer, get_producer
+from packages.messaging.kafka import get_consumer, get_producer
+from core import get_logger
 import random
 
+logger = get_logger("processor-ai")
+
 def signal_handler(sig, frame):
-    print("\nShutting down processor...")
+    logger.info("Shutting down processor...")
     consumer.close()
     producer.close()
     sys.exit(0)
@@ -24,7 +25,7 @@ def random_location():
 consumer = get_consumer("raw.news")
 producer = get_producer()
 
-print("Processor started")
+logger.info("Processor started")
 
 def classify_event(text):
     t = text.lower()
@@ -72,12 +73,12 @@ try:
         }
 
         producer.send("events", event)
-        print("Processed:", event["title"])
+        logger.info(f"Processed: {event['title']}")
 except KeyboardInterrupt:
-    print("\nShutting down processor...")
+    logger.info("Shutting down processor...")
     consumer.close()
     producer.close()
 except Exception as e:
-    print(f"Error: {e}")
+    logger.error(f"Error in processor: {e}")
     consumer.close()
-    producer.close()
+    producer.close()

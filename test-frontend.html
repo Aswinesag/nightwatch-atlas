@@ -9,7 +9,11 @@
     <div id="events"></div>
     
     <script>
-        const ws = new WebSocket("ws://localhost:8000/ws");
+        const wsHost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || !window.location.hostname
+            ? "localhost:8000" 
+            : window.location.host;
+        const wsScheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${wsScheme}//${wsHost}/ws`);
         const status = document.getElementById('status');
         const events = document.getElementById('events');
         

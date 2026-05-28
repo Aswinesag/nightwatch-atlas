@@ -5,26 +5,23 @@ No hardcoded data - uses multiple real APIs
 import requests
 import time
 import json
-from kafka import KafkaProducer
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 from datetime import datetime, timedelta
 import uuid
 import signal
 import sys
-import logging
 import os
 from typing import Dict, List, Optional
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("harvester-gdelt-real")
 
-KAFKA_BROKER = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
 TOPIC = "raw.gdelt"
 
-producer = KafkaProducer(
-    bootstrap_servers=KAFKA_BROKER,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+# Initialize Kafka producer using centralized utility
+producer = get_producer()
+
 
 # Real-time focused keywords
 KEYWORDS = "military OR conflict OR war OR protest OR missile OR navy OR attack OR defense OR armed OR combat OR strike"

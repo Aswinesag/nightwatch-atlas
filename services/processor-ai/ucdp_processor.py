@@ -3,33 +3,21 @@ UCDP Conflict Data Processor
 Processes real geopolitical conflict data from UCDP API
 """
 import json
-from kafka import KafkaConsumer, KafkaProducer
+from packages.messaging.kafka import get_producer, get_consumer
+from core import config, get_logger
 import uuid
 import signal
 import sys
-import logging
 import os
 from typing import Dict, Optional
 from datetime import datetime
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("processor-ucdp")
 
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+consumer = get_consumer("raw.ucdp", group_id="ucdp-processor-group")
+producer = get_producer()
 
-consumer = KafkaConsumer(
-    "raw.ucdp",
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_deserializer=lambda x: json.loads(x.decode("utf-8")),
-    auto_offset_reset="earliest",
-    group_id="ucdp-processor-group"
-)
-
-producer = KafkaProducer(
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
 
 def signal_handler(sig, frame):
     logger.info("Shutting down UCDP processor...")

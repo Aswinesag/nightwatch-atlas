@@ -1,8 +1,8 @@
 import requests
 import time
 import json
-import logging
-from kafka import KafkaProducer
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 from datetime import datetime, timedelta
 import uuid
 import signal
@@ -11,19 +11,16 @@ import os
 import xml.etree.ElementTree as ET
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("harvester-gdelt")
 
-KAFKA_BROKER = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
 TOPIC = "raw.gdelt"
 REQUEST_TIMEOUT_SECONDS = int(os.getenv("GDELT_REQUEST_TIMEOUT", "20"))
 POLL_INTERVAL_SECONDS = int(os.getenv("GDELT_POLL_INTERVAL", "45"))
 MAX_RECORDS = int(os.getenv("GDELT_MAX_RECORDS", "12"))
 
-producer = KafkaProducer(
-    bootstrap_servers=KAFKA_BROKER,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+# Initialize Kafka producer with our centralized utility
+producer = get_producer()
+
 session = requests.Session()
 session.headers.update({"User-Agent": "nightwatch-atlas-gdelt-harvester/1.1"})
 

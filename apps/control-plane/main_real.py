@@ -19,25 +19,29 @@ from collections import Counter
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', 'packages'))
 import messaging.kafka
-from messaging.kafka import get_consumer as get_kafka_consumer, get_producer as get_kafka_producer
+from messaging.kafka import (
+    get_consumer as get_kafka_consumer,
+    get_producer as get_kafka_producer,
+    get_async_consumer,
+    get_async_producer
+)
 import threading
 import uvicorn
 
 # Enhanced imports
-from db.database import engine, Base, SessionLocal
+from db.database import sync_engine, Base, SessionLocal
 from models_real import Event, EventEntity, EventLocation, DataSource, ProcessingLog
-from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, inspect, text, and_
 from pydantic import BaseModel
+from core import config, get_logger
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("control-plane")
+config.validate("control-plane")
 
 def ensure_event_schema():
-    inspector = inspect(engine)
+    inspector = inspect(sync_engine)
     if "events" not in inspector.get_table_names():
-        Base.metadata.create_all(bind=engine)
+        Base.metadata.create_all(bind=sync_engine)
         return
 
     existing_cols = {c["name"] for c in inspector.get_columns("events")}
@@ -60,7 +64,7 @@ def ensure_event_schema():
         "expires_at": "TIMESTAMP",
     }
 
-    with engine.begin() as conn:
+    with sync_engine.begin() as conn:
         for col_name, col_type in required_cols.items():
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE events ADD COLUMN {col_name} {col_type}"))
@@ -74,7 +78,11 @@ def ensure_event_schema():
 
 # Ensure schema is compatible with the enhanced model before startup.
 ensure_event_schema()
-Base.metadata.create_all(bind=engine)
+Base.metadata.create_all(bind=sync_engine)
+
+class DictRecord:
+    def __init__(self, data: dict):
+        self.__dict__.update(data)
 
 # Pydantic models for API
 class EventResponse(BaseModel):
@@ -125,18 +133,25 @@ class AIBriefResponse(BaseModel):
 
 app = FastAPI(title="NightWatch Atlas API", version="2.0.0")
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+# CORS middleware with dynamic and wildcard handling
+allowed_origins_env = config.CORS_ALLOWED_ORIGINS
+if allowed_origins_env:
+    allowed_origins = [orig.strip() for orig in allowed_origins_env.split(",") if orig.strip()]
+else:
+    allowed_origins = [
         "http://localhost:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:5174",
         "http://localhost:5176",
         "http://127.0.0.1:5176",
-    ],
-    allow_credentials=True,
+        "*"
+    ]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True if "*" not in allowed_origins else False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -144,12 +159,10 @@ app.add_middleware(
 # WebSocket clients
 clients = []
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+from core.database import db, DatabaseClient
+
+def get_db() -> DatabaseClient:
+    return db
 
 
 def build_fallback_brief(events: List[Event], focus_event: Optional[Event]) -> str:
@@ -394,8 +407,8 @@ class EnhancedEventProcessor:
             },
         }
 
-    def store_event(self, event: Dict[str, Any], db: Session) -> Event:
-        """Store event in database with enhanced logging"""
+    async def store_event_async(self, event: Dict[str, Any], db: DatabaseClient) -> Optional[DictRecord]:
+        """Store event in database with enhanced logging and async execution using asyncpg"""
         try:
             normalized = self.validate_event(event)
             if not normalized["is_valid"]:
@@ -405,90 +418,105 @@ class EnhancedEventProcessor:
             clean_event = normalized["normalized"]
 
             # Deduplicate recent equivalent events by fingerprint.
-            duplicate = (
-                db.query(Event)
-                .filter(
-                    and_(
-                        Event.fingerprint == clean_event["fingerprint"],
-                        Event.timestamp >= datetime.utcnow() - timedelta(minutes=6),
-                    )
-                )
-                .first()
-            )
+            dup_query = """
+                SELECT id, confidence, quality_score, correlation_key, canonical_type 
+                FROM events 
+                WHERE fingerprint = $1 AND timestamp >= $2 
+                LIMIT 1
+            """
+            cutoff = datetime.utcnow() - timedelta(minutes=6)
+            duplicate = await db.fetchrow(dup_query, clean_event["fingerprint"], cutoff)
             if duplicate:
                 logger.info(f"Deduped event by fingerprint: {clean_event['fingerprint']}")
-                return duplicate
+                return DictRecord(duplicate)
 
-            # Create database event
-            db_event = Event(
-                id=clean_event["id"],
-                title=clean_event["title"],
-                description=clean_event.get("description", ""),
-                source=clean_event.get("source", "Unknown"),
-                url=clean_event.get("url"),
-                timestamp=datetime.fromisoformat(clean_event.get("timestamp", datetime.utcnow().isoformat())),
-                latitude=clean_event.get("latitude"),
-                longitude=clean_event.get("longitude"),
-                risk=clean_event["risk"],
-                type=clean_event["type"],
-                severity=clean_event["severity"],
-                gdelt_date=clean_event.get("gdelt_date"),
-                gdelt_language=clean_event.get("gdelt_language"),
-                processed_at=datetime.fromisoformat(clean_event.get("processed_at", datetime.utcnow().isoformat())),
-                location_info=clean_event.get("location_info"),
-                raw_text=clean_event.get("raw_text"),
-                canonical_type=clean_event.get("canonical_type"),
-                confidence=clean_event.get("confidence", 0.5),
-                quality_score=clean_event.get("quality_score", 0.5),
-                correlation_key=clean_event.get("correlation_key"),
-                fingerprint=clean_event.get("fingerprint"),
-                expires_at=datetime.fromisoformat(clean_event.get("expires_at")),
+            # Create database event using INSERT ... ON CONFLICT
+            insert_query = """
+                INSERT INTO events (
+                    id, title, description, source, url, timestamp, latitude, longitude, risk, type, severity,
+                    gdelt_date, gdelt_language, processed_at, location_info, raw_text, canonical_type,
+                    confidence, quality_score, correlation_key, fingerprint, expires_at
+                ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    description = EXCLUDED.description,
+                    risk = EXCLUDED.risk,
+                    latitude = EXCLUDED.latitude,
+                    longitude = EXCLUDED.longitude,
+                    severity = EXCLUDED.severity,
+                    confidence = EXCLUDED.confidence,
+                    quality_score = EXCLUDED.quality_score
+                RETURNING id, confidence, quality_score, correlation_key, canonical_type
+            """
+            
+            location_info_json = json.dumps(clean_event.get("location_info")) if clean_event.get("location_info") is not None else None
+
+            inserted = await db.fetchrow(
+                insert_query,
+                clean_event["id"],
+                clean_event["title"],
+                clean_event.get("description", ""),
+                clean_event.get("source", "Unknown"),
+                clean_event.get("url"),
+                datetime.fromisoformat(clean_event.get("timestamp", datetime.utcnow().isoformat())),
+                clean_event.get("latitude"),
+                clean_event.get("longitude"),
+                clean_event["risk"],
+                clean_event["type"],
+                clean_event["severity"],
+                clean_event.get("gdelt_date"),
+                clean_event.get("gdelt_language"),
+                datetime.fromisoformat(clean_event.get("processed_at", datetime.utcnow().isoformat())),
+                location_info_json,
+                clean_event.get("raw_text"),
+                clean_event.get("canonical_type"),
+                clean_event.get("confidence", 0.5),
+                clean_event.get("quality_score", 0.5),
+                clean_event.get("correlation_key"),
+                clean_event.get("fingerprint"),
+                datetime.fromisoformat(clean_event.get("expires_at"))
             )
+
+            if inserted:
+                # Log processing
+                log_query = """
+                    INSERT INTO processing_logs (event_id, processor_type, processing_time, success, processed_at)
+                    VALUES ($1, $2, $3, $4, $5)
+                """
+                await db.execute(log_query, clean_event["id"], "ingestion", 0.1, True, datetime.utcnow())
+                logger.info(f"Stored event: {clean_event['title']}")
+                return DictRecord(inserted)
             
-            db.add(db_event)
-            db.commit()
-            db.refresh(db_event)
-            
-            # Log processing
-            log_entry = ProcessingLog(
-                event_id=db_event.id,
-                processor_type="ingestion",
-                processing_time=0.1,
-                success=True
-            )
-            db.add(log_entry)
-            db.commit()
-            
-            logger.info(f"Stored event: {event['title']}")
-            return db_event
+            return None
             
         except Exception as e:
             logger.error(f"Error storing event: {e}")
-            db.rollback()
             raise
 
 # Initialize processor
 processor = EnhancedEventProcessor()
 
-def consume_events():
-    """Consume events from Kafka and process them"""
-    logger.info("Starting Kafka consumer...")
+async def consume_events_async():
+    """Consume events from Kafka asynchronously and process them"""
+    logger.info("Starting Async Kafka consumer...")
 
     while True:
         consumer = None
         try:
-            consumer = get_kafka_consumer("events")
-            logger.info("Kafka consumer created successfully")
+            consumer = get_async_consumer("events")
+            await consumer.start()
+            logger.info("Async Kafka consumer created and started successfully")
 
-            for msg in consumer:
+            async for msg in consumer:
                 try:
                     event_data = msg.value
                     logger.info(f"Received event: {event_data.get('title', 'Unknown')}")
 
-                    # Store in database
-                    db = SessionLocal()
+                    # Store in database using centralized DatabaseClient
                     try:
-                        stored_event = processor.store_event(event_data, db)
+                        stored_event = await processor.store_event_async(event_data, db)
 
                         # Broadcast to WebSocket clients
                         if stored_event:
@@ -499,31 +527,45 @@ def consume_events():
                                 "correlation_key": stored_event.correlation_key,
                                 "canonical_type": stored_event.canonical_type,
                             }
-                            asyncio.run(processor.broadcast_to_clients(outbound))
-                        logger.info("Event broadcasted to clients")
+                            await processor.broadcast_to_clients(outbound)
+                            logger.info("Event broadcasted to clients")
 
                     except Exception as e:
-                        logger.error(f"Database error: {e}")
-                        db.rollback()
-                    finally:
-                        db.close()
+                        logger.error(f"Database error in async stream: {e}")
 
                 except Exception as e:
-                    logger.error(f"Error processing message: {e}")
+                    logger.error(f"Error processing async stream message: {e}")
                     continue
 
         except Exception as e:
-            logger.error(f"Consumer error: {e}. Retrying in 5s...")
-            time.sleep(5)
+            logger.error(f"Async Consumer error: {e}. Retrying in 5s...")
+            await asyncio.sleep(5)
         finally:
             if consumer:
                 try:
-                    consumer.close()
+                    await consumer.stop()
                 except Exception:
                     pass
 
-# Start consumer thread
-threading.Thread(target=consume_events, daemon=True).start()
+@app.on_event("startup")
+async def startup_event():
+    logger.info("Triggering NightWatch Atlas startup tasks...")
+    # Initialize the Database Connection Pool
+    try:
+        await db.connect()
+        # Verify connectivity
+        await db.fetchval("SELECT 1")
+        logger.info("Startup Validation: Database connection pool established and verified successfully!")
+    except Exception as e:
+        logger.error(f"Startup Validation CRITICAL: Database connection failed: {e}")
+
+    # Start Kafka async consumer in background
+    asyncio.create_task(consume_events_async())
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    logger.info("Triggering NightWatch Atlas shutdown tasks...")
+    await db.disconnect()
 
 # API Endpoints
 @app.get("/")
@@ -531,78 +573,86 @@ async def root():
     return {"message": "NightWatch Atlas API v2.0", "status": "running"}
 
 @app.get("/events", response_model=List[EventResponse])
-def get_events(
+async def get_events(
     limit: int = 50,
     min_risk: Optional[float] = None,
     max_risk: Optional[float] = None,
     event_type: Optional[str] = None,
     severity: Optional[str] = None,
     min_quality: float = 0.0,
-    db: Session = Depends(get_db)
+    db: DatabaseClient = Depends(get_db)
 ):
-    """Get events with dynamic filtering"""
-    query = db.query(Event)
-    
-    # Apply filters
+    """Get events with dynamic filtering using asyncpg"""
+    query = """
+        SELECT id, title, description, risk, latitude, longitude, type, severity, 
+               timestamp, created_at, source, location_info, confidence, quality_score, correlation_key 
+        FROM events 
+        WHERE quality_score >= $1
+    """
+    params = [min_quality]
+    param_idx = 2
+
     if min_risk is not None:
-        query = query.filter(Event.risk >= min_risk)
+        query += f" AND risk >= ${param_idx}"
+        params.append(min_risk)
+        param_idx += 1
     if max_risk is not None:
-        query = query.filter(Event.risk <= max_risk)
+        query += f" AND risk <= ${param_idx}"
+        params.append(max_risk)
+        param_idx += 1
     if event_type:
-        query = query.filter(Event.type == event_type)
+        query += f" AND type = ${param_idx}"
+        params.append(event_type)
+        param_idx += 1
     if severity:
-        query = query.filter(Event.severity == severity)
-    query = query.filter(Event.quality_score >= max(0.0, min(min_quality, 1.0)))
-    
-    # Order by timestamp and limit
-    events = query.order_by(desc(Event.timestamp)).limit(limit).all()
-    
+        query += f" AND severity = ${param_idx}"
+        params.append(severity)
+        param_idx += 1
+
+    query += f" ORDER BY timestamp DESC LIMIT ${param_idx}"
+    params.append(limit)
+
+    rows = await db.fetch(query, *params)
+
     return [
         EventResponse(
-            id=event.id,
-            title=event.title,
-            description=event.description,
-            risk=event.risk,
-            lat=event.latitude,
-            lon=event.longitude,
-            type=event.type,
-            severity=event.severity,
-            time=event.timestamp.isoformat() if event.timestamp else "",
-            created_at=event.created_at.isoformat(),
-            source=event.source,
-            location_info=event.location_info,
-            confidence=event.confidence,
-            quality_score=event.quality_score,
-            correlation_key=event.correlation_key,
+            id=row["id"],
+            title=row["title"],
+            description=row["description"],
+            risk=row["risk"],
+            lat=row["latitude"],
+            lon=row["longitude"],
+            type=row["type"],
+            severity=row["severity"],
+            time=row["timestamp"].isoformat() if row["timestamp"] else "",
+            created_at=row["created_at"].isoformat() if row["created_at"] else "",
+            source=row["source"],
+            location_info=json.loads(row["location_info"]) if isinstance(row["location_info"], str) else row["location_info"],
+            confidence=row["confidence"],
+            quality_score=row["quality_score"],
+            correlation_key=row["correlation_key"],
         )
-        for event in events
+        for row in rows
     ]
 
 @app.get("/events/stats", response_model=EventStats)
-def get_event_stats(db: Session = Depends(get_db)):
-    """Get real-time event statistics"""
-    total_events = db.query(Event).count()
+async def get_event_stats(db: DatabaseClient = Depends(get_db)):
+    """Get real-time event statistics using asyncpg"""
+    total_events = await db.fetchval("SELECT count(*) FROM events") or 0
     
     # Events by type
-    events_by_type = dict(
-        db.query(Event.type, func.count(Event.id))
-        .group_by(Event.type)
-        .all()
-    )
+    type_rows = await db.fetch("SELECT type, count(*) FROM events GROUP BY type")
+    events_by_type = {r["type"]: r["count"] for r in type_rows if r["type"]}
     
     # Events by severity
-    events_by_severity = dict(
-        db.query(Event.severity, func.count(Event.id))
-        .group_by(Event.severity)
-        .all()
-    )
+    severity_rows = await db.fetch("SELECT severity, count(*) FROM events GROUP BY severity")
+    events_by_severity = {r["severity"]: r["count"] for r in severity_rows if r["severity"]}
     
     # Average risk
-    avg_risk = db.query(func.avg(Event.risk)).scalar() or 0.0
+    avg_risk = await db.fetchval("SELECT avg(risk) FROM events") or 0.0
     
     # Latest event
-    latest_event_obj = db.query(Event).order_by(desc(Event.timestamp)).first()
-    latest_event = latest_event_obj.title if latest_event_obj else None
+    latest_event = await db.fetchval("SELECT title FROM events ORDER BY timestamp DESC LIMIT 1")
     
     return EventStats(
         total_events=total_events,
@@ -613,77 +663,82 @@ def get_event_stats(db: Session = Depends(get_db)):
     )
 
 @app.get("/events/types")
-def get_event_types(db: Session = Depends(get_db)):
-    """Get all available event types"""
-    types = db.query(Event.type).distinct().all()
-    return {"types": [t[0] for t in types]}
+async def get_event_types(db: DatabaseClient = Depends(get_db)):
+    """Get all available event types using asyncpg"""
+    rows = await db.fetch("SELECT DISTINCT type FROM events")
+    return {"types": [r["type"] for r in rows if r["type"] is not None]}
 
 @app.get("/events/bbox")
-def get_events_in_bbox(
+async def get_events_in_bbox(
     min_lat: float,
     max_lat: float,
     min_lon: float,
     max_lon: float,
     limit: int = 220,
     min_quality: float = 0.2,
-    db: Session = Depends(get_db)
+    db: DatabaseClient = Depends(get_db)
 ):
-    """Get events within geographic bounding box"""
-    query = db.query(Event).filter(
-        Event.latitude.between(min_lat, max_lat),
-        Event.longitude.between(min_lon, max_lon),
-        Event.quality_score >= max(0.0, min(min_quality, 1.0)),
-    ).order_by(desc(Event.timestamp)).limit(limit)
-    
-    events = query.all()
+    """Get events within geographic bounding box using asyncpg"""
+    query = """
+        SELECT id, title, description, risk, latitude, longitude, type, severity, 
+               canonical_type, confidence, quality_score, correlation_key, timestamp, source, location_info 
+        FROM events 
+        WHERE latitude BETWEEN $1 AND $2 
+          AND longitude BETWEEN $3 AND $4 
+          AND quality_score >= $5 
+        ORDER BY timestamp DESC 
+        LIMIT $6
+    """
+    rows = await db.fetch(query, min_lat, max_lat, min_lon, max_lon, min_quality, limit)
     
     return [
         {
-            "id": event.id,
-            "title": event.title,
-            "description": event.description,
-            "risk": event.risk,
-            "lat": event.latitude,
-            "lon": event.longitude,
-            "type": event.type,
-            "severity": event.severity,
-            "canonical_type": event.canonical_type,
-            "confidence": event.confidence,
-            "quality_score": event.quality_score,
-            "correlation_key": event.correlation_key,
-            "time": event.timestamp.isoformat() if event.timestamp else "",
-            "source": event.source,
-            "location_info": event.location_info
+            "id": row["id"],
+            "title": row["title"],
+            "description": row["description"],
+            "risk": row["risk"],
+            "lat": row["latitude"],
+            "lon": row["longitude"],
+            "type": row["type"],
+            "severity": row["severity"],
+            "canonical_type": row["canonical_type"],
+            "confidence": row["confidence"],
+            "quality_score": row["quality_score"],
+            "correlation_key": row["correlation_key"],
+            "time": row["timestamp"].isoformat() if row["timestamp"] else "",
+            "source": row["source"],
+            "location_info": json.loads(row["location_info"]) if isinstance(row["location_info"], str) else row["location_info"]
         }
-        for event in events
+        for row in rows
     ]
 
-
 @app.get("/events/aggregates", response_model=List[AggregateCell])
-def get_event_aggregates(
+async def get_event_aggregates(
     min_lat: float,
     max_lat: float,
     min_lon: float,
     max_lon: float,
     precision: int = 1,
     min_quality: float = 0.2,
-    db: Session = Depends(get_db),
+    db: DatabaseClient = Depends(get_db),
 ):
-    """Return server-side spatial aggregation bins for map density management."""
+    """Return server-side spatial aggregation bins for map density management using asyncpg"""
     precision = max(0, min(precision, 2))
 
-    events = (
-        db.query(Event.latitude, Event.longitude, Event.risk)
-        .filter(
-            Event.latitude.between(min_lat, max_lat),
-            Event.longitude.between(min_lon, max_lon),
-            Event.quality_score >= max(0.0, min(min_quality, 1.0)),
-        )
-        .all()
-    )
+    query = """
+        SELECT latitude, longitude, risk 
+        FROM events 
+        WHERE latitude BETWEEN $1 AND $2 
+          AND longitude BETWEEN $3 AND $4 
+          AND quality_score >= $5
+    """
+    events = await db.fetch(query, min_lat, max_lat, min_lon, max_lon, min_quality)
 
     bins: Dict[str, Dict[str, float]] = {}
-    for lat, lon, risk in events:
+    for row in events:
+        lat = row["latitude"]
+        lon = row["longitude"]
+        risk = row["risk"]
         if lat is None or lon is None:
             continue
         key_lat = round(float(lat), precision)
@@ -717,16 +772,33 @@ def get_event_aggregates(
     cells.sort(key=lambda c: c.event_count, reverse=True)
     return cells[:450]
 
-
 @app.post("/ai/brief", response_model=AIBriefResponse)
-def get_ai_brief(payload: AIBriefRequest, db: Session = Depends(get_db)):
-    """Generate an operational brief from recent events, using Groq when configured."""
+async def get_ai_brief(payload: AIBriefRequest, db: DatabaseClient = Depends(get_db)):
+    """Generate an operational brief from recent events, using Groq when configured, powered by asyncpg"""
     limit = max(30, min(payload.limit, 320))
-    events = db.query(Event).order_by(desc(Event.timestamp)).limit(limit).all()
+    
+    query = """
+        SELECT id, title, description, risk, type, source, timestamp, latitude, longitude 
+        FROM events 
+        ORDER BY timestamp DESC 
+        LIMIT $1
+    """
+    rows = await db.fetch(query, limit)
+    
+    # Map raw records to DictRecord objects for build_fallback_brief compatibility
+    events = [DictRecord(row) for row in rows]
 
     focus_event = None
     if payload.selected_event_id:
-        focus_event = db.query(Event).filter(Event.id == payload.selected_event_id).first()
+        focus_query = """
+            SELECT id, title, description, risk, type, source, timestamp, latitude, longitude 
+            FROM events 
+            WHERE id = $1 
+            LIMIT 1
+        """
+        focus_row = await db.fetchrow(focus_query, payload.selected_event_id)
+        if focus_row:
+            focus_event = DictRecord(focus_row)
 
     groq_result = call_groq_brief(events, focus_event)
     if groq_result:
@@ -768,10 +840,18 @@ async def websocket_endpoint(ws: WebSocket):
         logger.info(f"WebSocket client disconnected: {ws.client}")
 
 @app.get("/health")
-def health_check():
-    """Health check endpoint"""
+async def health_check():
+    """Health check endpoint validating live database connection"""
+    db_status = "healthy"
+    try:
+        await db.fetchval("SELECT 1")
+    except Exception as e:
+        logger.error(f"Health Check Database Failure: {e}")
+        db_status = "unhealthy"
+
     return {
-        "status": "healthy",
+        "status": "healthy" if db_status == "healthy" else "unhealthy",
+        "database": db_status,
         "timestamp": datetime.utcnow().isoformat(),
         "websocket_clients": len(clients),
         "version": "2.0.0"
@@ -779,4 +859,4 @@ def health_check():
 
 if __name__ == "__main__":
     logger.info("Starting Enhanced Intel Control Plane...")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=config.PORT)

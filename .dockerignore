@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+node_modules
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.log
+.env
+.env.*
+certs/*.cert
+certs/*.key
+credentials.json

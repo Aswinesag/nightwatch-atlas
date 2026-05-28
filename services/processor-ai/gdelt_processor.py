@@ -1,33 +1,20 @@
 import json
-from kafka import KafkaConsumer, KafkaProducer
+from packages.messaging.kafka import get_producer, get_consumer
+from core import config, get_logger
 import uuid
 import signal
 import sys
 import requests
 import re
-import logging
 import os
 from typing import Optional, Dict
 from datetime import datetime
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("processor-gdelt")
 
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-
-consumer = KafkaConsumer(
-    "raw.gdelt",
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_deserializer=lambda x: json.loads(x.decode("utf-8")),
-    auto_offset_reset="earliest",
-    group_id="gdelt-processor-group"
-)
-
-producer = KafkaProducer(
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+consumer = get_consumer("raw.gdelt", group_id="gdelt-processor-group")
+producer = get_producer()
 
 def signal_handler(sig, frame):
     logger.info("Shutting down GDELT processor...")
@@ -37,6 +24,16 @@ def signal_handler(sig, frame):
 
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
+
+def classify_event_type(title, description=""):
+    text = f"{title} {description}".lower()
+    if any(term in text for term in ["military", "army", "navy", "war", "missile", "combat"]):
+        return "military"
+    if any(term in text for term in ["election", "government", "policy", "sanction"]):
+        return "political"
+    if any(term in text for term in ["pipeline", "power", "energy", "grid"]):
+        return "infrastructure"
+    return "general"
 
 class RealGeolocator:
     """Real geocoding service using OpenStreetMap Nominatim"""

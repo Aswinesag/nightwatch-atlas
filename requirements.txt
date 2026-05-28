@@ -2,9 +2,11 @@ fastapi
 uvicorn
 websockets
 kafka-python
+aiokafka
 pydantic
 python-dotenv
-psycopg2
+asyncpg
+psycopg2-binary
 sqlalchemy
 pydantic-sqlalchemy
 requests

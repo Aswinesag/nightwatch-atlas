@@ -30,18 +30,27 @@ services:
       - zookeeper
 
   harvester-gdelt:
-    build: ../services/harvester-gdelt
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/harvester-gdelt
     env_file:
       - ./../.env
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    command: ["python", "main_real.py"]
     depends_on:
       kafka:
         condition: service_healthy
     restart: unless-stopped
 
   harvester-opensky:
-    build: ../services/harvester-opensky
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/harvester-opensky
     env_file:
       - ./../.env
     environment:
@@ -55,7 +64,11 @@ services:
     restart: unless-stopped
 
   harvester-otx:
-    build: ../services/harvester-otx
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/harvester-otx
     env_file:
       - ./../.env
     environment:
@@ -66,7 +79,11 @@ services:
     restart: unless-stopped
 
   harvester-gfw:
-    build: ../services/harvester-gfw
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/harvester-gfw
     env_file:
       - ./../.env
     environment:
@@ -79,10 +96,12 @@ services:
   processor-gdelt:
     build:
       context: ..
-      dockerfile: services/processor-ai/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/processor-ai
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-    command: ["python", "/app/services/processor-ai/gdelt_processor_real.py"]
+    command: ["python", "gdelt_processor_real.py"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -91,10 +110,12 @@ services:
   processor-opensky:
     build:
       context: ..
-      dockerfile: services/processor-ai/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/processor-ai
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-    command: ["python", "/app/services/processor-ai/opensky_processor.py"]
+    command: ["python", "opensky_processor.py"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -103,10 +124,12 @@ services:
   processor-otx:
     build:
       context: ..
-      dockerfile: services/processor-ai/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/processor-ai
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-    command: ["python", "/app/services/processor-ai/otx_processor.py"]
+    command: ["python", "otx_processor.py"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -115,10 +138,12 @@ services:
   processor-gfw:
     build:
       context: ..
-      dockerfile: services/processor-ai/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: services/processor-ai
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-    command: ["python", "/app/services/processor-ai/gfw_processor.py"]
+    command: ["python", "gfw_processor.py"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -127,7 +152,9 @@ services:
   control-plane:
     build:
       context: ..
-      dockerfile: apps/control-plane/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: apps/control-plane
     env_file:
       - ./../.env
     environment:

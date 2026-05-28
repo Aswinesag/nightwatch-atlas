@@ -1,37 +1,25 @@
-import requests
+import requests
 import json
 import time
 import uuid
 import os
-import logging
-from kafka import KafkaProducer
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 from datetime import datetime, timedelta
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("harvester-otx")
 
-# Get environment variables
-API_KEY = os.getenv("OTX_KEY")
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
+API_KEY = config.OTX_KEY
 
 if not API_KEY:
     logger.error("OTX_KEY environment variable not set")
     exit(1)
 
-# Initialize Kafka producer with explicit configuration
+# Initialize Kafka producer using centralized utility
 try:
-    producer = KafkaProducer(
-        bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS.split(','),
-        value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-        client_id='otx-harvester',
-        request_timeout_ms=10000,
-        api_version=(0, 10, 1),
-        max_block_ms=5000,
-        retries=3,
-        retry_backoff_ms=100
-    )
-    logger.info(f"Successfully connected to Kafka at {KAFKA_BOOTSTRAP_SERVERS}")
+    producer = get_producer()
+    logger.info("Successfully connected to Kafka via core messaging module")
 except Exception as e:
     logger.error(f"Failed to connect to Kafka: {e}")
     exit(1)

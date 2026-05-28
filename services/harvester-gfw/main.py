@@ -1,5 +1,4 @@
 import json
-import logging
 import os
 import time
 import uuid
@@ -7,11 +6,10 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
-from dotenv import load_dotenv
-from kafka import KafkaProducer
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger("harvester-gfw")
 
 load_dotenv()
 
@@ -40,19 +38,8 @@ session.headers.update(
 )
 
 
-def create_producer() -> KafkaProducer:
-    retries = 0
-    while True:
-        try:
-            return KafkaProducer(
-                bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-                value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-            )
-        except Exception as exc:
-            retries += 1
-            wait_seconds = min(15, 2 + retries)
-            logger.warning("Kafka producer not ready (%s). Retry in %ss", exc, wait_seconds)
-            time.sleep(wait_seconds)
+def create_producer():
+    return get_producer()
 
 
 def build_query(limit: int, offset: int) -> List[Tuple[str, Any]]:

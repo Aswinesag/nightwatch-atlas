@@ -10,6 +10,9 @@ interface FilterConfig {
 }
 
 function App() {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
+  const wsUrl = import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws"
+
   const [events, setEvents] = useState<Event[]>([])
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null)
   const [availableTypes, setAvailableTypes] = useState<string[]>([])
@@ -48,7 +51,7 @@ function App() {
 
   const fetchInitialEvents = async () => {
     try {
-      const response = await fetch("http://localhost:8000/events?limit=100")
+      const response = await fetch(`${apiBaseUrl}/events?limit=100`)
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`)
       }
@@ -64,7 +67,7 @@ function App() {
   }
 
   const setupWebSocket = () => {
-    const ws = new WebSocket("ws://localhost:8000/ws")
+    const ws = new WebSocket(wsUrl)
 
     ws.onopen = () => {
       console.log("WebSocket connected successfully")

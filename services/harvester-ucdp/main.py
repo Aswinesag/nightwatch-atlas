@@ -5,29 +5,23 @@ Accesses real-time geopolitical conflict data from UCDP
 import requests
 import time
 import json
-import logging
-from kafka import KafkaProducer
+from packages.messaging.kafka import get_producer
+from core import config, get_logger
 from datetime import datetime, timedelta
 import uuid
 import signal
 import sys
 import os
-from dotenv import load_dotenv
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-load_dotenv()
+logger = get_logger("harvester-ucdp")
 
 # UCDP API configuration
 UCDP_API_KEY = os.getenv("UCDP_API_KEY")
 UCDP_URL = "https://ucdp.uu.se/api/v1.0/conflicts"
 
-producer = KafkaProducer(
-    bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092"),
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+producer = get_producer()
+
 
 def signal_handler(sig, frame):
     logger.info("Shutting down UCDP harvester...")

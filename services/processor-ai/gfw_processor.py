@@ -3,33 +3,20 @@ Global Fishing Watch vessel processor.
 Converts raw vessel positions to normalized `events` records.
 """
 import json
-import logging
 import os
 import signal
 import sys
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
+from packages.messaging.kafka import get_producer, get_consumer
+from core import config, get_logger
 
-from kafka import KafkaConsumer, KafkaProducer
+logger = get_logger("processor-gfw")
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+consumer = get_consumer("raw.gfw", group_id="gfw-processor-group")
+producer = get_producer()
 
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-
-consumer = KafkaConsumer(
-    "raw.gfw",
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_deserializer=lambda x: json.loads(x.decode("utf-8")),
-    auto_offset_reset="earliest",
-    group_id="gfw-processor-group",
-)
-
-producer = KafkaProducer(
-    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-)
 
 
 def signal_handler(sig, frame):

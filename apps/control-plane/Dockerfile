@@ -10,3 +10,4 @@ COPY packages /app/packages
 
 WORKDIR /app/apps/control-plane
 
+CMD ["python", "main.py"]
