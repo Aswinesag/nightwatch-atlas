@@ -18,6 +18,10 @@ from datetime import datetime, timedelta
 from collections import Counter
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', 'packages'))
+from core import config, get_logger
+logger = get_logger("control-plane")
+config.validate("control-plane")
+
 import messaging.kafka
 from messaging.kafka import (
     get_consumer as get_kafka_consumer,
@@ -33,10 +37,7 @@ from db.database import sync_engine, Base, SessionLocal
 from models_real import Event, EventEntity, EventLocation, DataSource, ProcessingLog
 from sqlalchemy import func, desc, inspect, text, and_
 from pydantic import BaseModel
-from core import config, get_logger
 
-logger = get_logger("control-plane")
-config.validate("control-plane")
 
 def ensure_event_schema():
     inspector = inspect(sync_engine)
