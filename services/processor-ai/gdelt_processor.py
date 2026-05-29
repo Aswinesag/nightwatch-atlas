@@ -13,7 +13,7 @@ from datetime import datetime
 # Configure logging
 logger = get_logger("processor-gdelt")
 
-consumer = get_consumer("raw.gdelt", group_id="gdelt-processor-group")
+consumer = get_consumer("raw-events", group_id="gdelt-processor-group")
 producer = get_producer()
 
 def signal_handler(sig, frame):
@@ -330,7 +330,7 @@ try:
                 }
                 logger.warning("Could not geocode event - no location assigned")
 
-            producer.send("events", event)
+            producer.send("processed-events", event)
             producer.flush()
             logger.info(f"Processed and sent event with risk: {event['risk']}")
 

@@ -19,5 +19,5 @@ class Event(BaseModel):
     timestamp: datetime
     source: str
     location: Optional[Location]
-    entities: List[Entity]
+    processed-events: List[Entity]
     risk_score: float = 0.0

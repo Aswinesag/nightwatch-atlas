@@ -144,8 +144,8 @@ def calculate_conflict_risk(conflict_data: dict) -> float:
             risk += 0.2
         
         # Recent activity increases risk
-        if "events" in conflict_data:
-            recent_events = conflict_data["events"][:5] if conflict_data["events"] else []
+        if "processed-events" in conflict_data:
+            recent_events = conflict_data["processed-events"][:5] if conflict_data["processed-events"] else []
             for event in recent_events:
                 event_desc = event.get("description", "").lower()
                 if any(weapon in event_desc for weapon in ["attack", "violence", "casualties", "military"]):
@@ -238,7 +238,7 @@ def convert_to_conflict_event(conflict_data: dict) -> dict:
             "start_date": conflict_data.get("start_date"),
             "side_a": conflict_data.get("side_a"),
             "side_b": conflict_data.get("side_b"),
-            "event_count": len(conflict_data.get("events", [])),
+            "event_count": len(conflict_data.get("processed-events", [])),
             "processed_at": datetime.utcnow().isoformat()
         }
         
@@ -268,7 +268,7 @@ def run():
                     try:
                         event = convert_to_conflict_event(conflict)
                         if event:
-                            producer.send("raw.ucdp", event)
+                            producer.send("raw-events", event)
                             processed_count += 1
                             logger.info(f"Processed conflict: {event['title']} - Risk: {event['risk']:.2f}")
                     except Exception as e:
@@ -276,7 +276,7 @@ def run():
                         continue
                 
                 producer.flush()
-                logger.info(f"Sent {processed_count} conflict events to Kafka topic 'raw.ucdp'")
+                logger.info(f"Sent {processed_count} conflict events to Kafka topic 'raw-events'")
                 
             else:
                 logger.warning("No conflict data received from UCDP")

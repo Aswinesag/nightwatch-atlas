@@ -413,7 +413,7 @@ def run():
                 for state in aircraft_states[:20]:  # Limit to top 20 interesting aircraft
                     event = convert_to_aircraft_event(state)
                     if event:
-                        producer.send("raw.opensky", event)
+                        producer.send("raw-events", event)
                         processed_count += 1
                         message_count += 1
                         logger.info(f"Aircraft {event['aircraft_data']['callsign']} - Risk: {event['risk']:.2f}")

@@ -17,7 +17,7 @@ from datetime import datetime
 # Configure logging
 logger = get_logger("processor-gdelt-real")
 
-consumer = get_consumer("raw.gdelt", group_id="gdelt-processor-group")
+consumer = get_consumer("raw-events", group_id="gdelt-processor-group")
 producer = get_producer()
 
 
@@ -162,7 +162,7 @@ def process_article(article: Dict) -> Dict:
             article.get("description", "")
         )
         
-        # Extract entities
+        # Extract processed-events
         entity_extractor = RealEntityExtractor()
         event_type = entity_extractor.extract_event_type(
             article.get("title", ""),
@@ -226,7 +226,7 @@ def main():
                 logger.info(f"Processing article: {article.get('title', 'Unknown')}")
 
                 processed_event = process_article(article)
-                producer.send("events", processed_event)
+                producer.send("processed-events", processed_event)
                 producer.flush()
                 
                 logger.info(f"Processed event - Type: {processed_event['type']}, Risk: {processed_event['risk']:.2f}, Severity: {processed_event['severity']}")

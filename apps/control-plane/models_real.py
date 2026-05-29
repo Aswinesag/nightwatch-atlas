@@ -41,7 +41,7 @@ class Event(Base):
     locations = relationship("EventLocation", back_populates="event")
 
 class EventEntity(Base):
-    __tablename__ = "event_entities"
+    __tablename__ = "entities"
     
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(String, ForeignKey("events.id"))
@@ -50,7 +50,7 @@ class EventEntity(Base):
     confidence = Column(Float)
     extracted_at = Column(DateTime, default=datetime.now)
     
-    event = relationship("Event", back_populates="entities")
+    event = relationship("Event", back_populates="processed-events")
 
 class EventLocation(Base):
     __tablename__ = "event_locations"

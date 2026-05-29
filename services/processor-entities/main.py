@@ -14,9 +14,17 @@ def extract_entities(text):
 
 for msg in consumer:
     article = msg.value
-    logger.info(f"Extracting entities from article: {article.get('title', 'Unknown')}")
 
-    article["entities"] = extract_entities(article["clean_text"])
+    logger.info(
+        f"Extracting entities from article: {article.get('title', 'Unknown')}"
+    )
+
+    article["entities"] = extract_entities(
+        article.get("clean_text", "")
+    )
 
     producer.send("entities.extracted", article)
-    logger.info(f"Published extracted entities for: {article.get('title', 'Unknown')}")
+
+    logger.info(
+        f"Published extracted entities for: {article.get('title', 'Unknown')}"
+    )

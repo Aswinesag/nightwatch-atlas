@@ -15,7 +15,7 @@ from datetime import datetime
 # Configure logging
 logger = get_logger("processor-ucdp")
 
-consumer = get_consumer("raw.ucdp", group_id="ucdp-processor-group")
+consumer = get_consumer("raw-events", group_id="ucdp-processor-group")
 producer = get_producer()
 
 
@@ -151,7 +151,7 @@ def main():
                 if processed_event:
                     # Further enhance with additional analysis
                     enhanced_event = enhance_conflict_event(processed_event)
-                    producer.send("events", enhanced_event)
+                    producer.send("processed-events", enhanced_event)
                     producer.flush()
                     
                     logger.info(f"Enhanced conflict event sent - Risk: {enhanced_event['risk']:.2f}, "

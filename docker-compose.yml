@@ -1,0 +1,114 @@
+services:
+
+  api-service:
+    build:
+      context: .
+      dockerfile: apps/control-plane/Dockerfile
+    container_name: api-service
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  harvester-news:
+    build:
+      context: .
+      dockerfile: services/harvester-news/Dockerfile
+    container_name: harvester-news
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  harvester-opensky:
+    build:
+      context: .
+      dockerfile: services/harvester-opensky/Dockerfile
+    container_name: harvester-opensky
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  harvester-otx:
+    build:
+      context: .
+      dockerfile: services/harvester-otx/Dockerfile
+    container_name: harvester-otx
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  harvester-gdelt:
+    build:
+      context: .
+      dockerfile: services/harvester-gdelt/Dockerfile
+    container_name: harvester-gdelt
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  processor-nlp:
+    build:
+      context: .
+      dockerfile: services/processor-nlp/Dockerfile
+    container_name: processor-nlp
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  processor-events:
+    build:
+      context: .
+      dockerfile: services/processor-events/Dockerfile
+    container_name: processor-events
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  processor-entities:
+    build:
+      context: .
+      dockerfile: services/processor-entities/Dockerfile
+    container_name: processor-entities
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  processor-ai:
+    build:
+      context: .
+      dockerfile: services/processor-ai/Dockerfile
+    container_name: processor-ai
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+
+  alert-engine:
+    build:
+      context: .
+      dockerfile: services/alert-engine/Dockerfile
+    container_name: alert-engine
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+

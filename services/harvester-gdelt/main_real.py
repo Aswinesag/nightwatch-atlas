@@ -17,7 +17,7 @@ from typing import Dict, List, Optional
 # Configure logging
 logger = get_logger("harvester-gdelt-real")
 
-TOPIC = "raw.gdelt"
+TOPIC = "raw-events"
 
 # Initialize Kafka producer using centralized utility
 producer = get_producer()

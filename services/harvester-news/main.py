@@ -34,7 +34,7 @@ try:
 
         for article in news:
             article["id"] = str(uuid.uuid4())
-            producer.send("raw.news", article)
+            producer.send("raw-events", article)
             logger.info(f"Sent news article: {article['title']}")
 
         time.sleep(5)

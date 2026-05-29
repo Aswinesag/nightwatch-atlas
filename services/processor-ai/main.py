@@ -22,7 +22,7 @@ def random_location():
         "lon": random.uniform(-180, 180)
     }
 
-consumer = get_consumer("raw.news")
+consumer = get_consumer("raw-events")
 producer = get_producer()
 
 logger.info("Processor started")
@@ -72,7 +72,7 @@ try:
             "lon": loc["lon"]
         }
 
-        producer.send("events", event)
+        producer.send("processed-events", event)
         logger.info(f"Processed: {event['title']}")
 except KeyboardInterrupt:
     logger.info("Shutting down processor...")

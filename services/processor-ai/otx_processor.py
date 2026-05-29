@@ -16,7 +16,7 @@ import re
 # Configure logging
 logger = get_logger("processor-otx")
 
-consumer = get_consumer("raw.otx", group_id="otx-processor-group")
+consumer = get_consumer("raw-events", group_id="otx-processor-group")
 producer = get_producer()
 
 
@@ -208,7 +208,7 @@ def main():
                 
                 event = process_cyber_data(pulse_data)
                 if event:
-                    producer.send("events", event)
+                    producer.send("processed-events", event)
                     producer.flush()
                     logger.info(f"Processed cyber event - Type: {event['type']}, Risk: {event['risk']:.2f}")
                 

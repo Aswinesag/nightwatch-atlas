@@ -4,7 +4,7 @@ from core import get_logger
 logger = get_logger("processor-nlp")
 logger.info("Starting NLP Processor...")
 
-consumer = get_consumer("raw.news")
+consumer = get_consumer("raw-events")
 producer = get_producer()
 
 for msg in consumer:

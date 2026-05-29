@@ -41,11 +41,11 @@ from pydantic import BaseModel
 
 def ensure_event_schema():
     inspector = inspect(sync_engine)
-    if "events" not in inspector.get_table_names():
+    if "processed-events" not in inspector.get_table_names():
         Base.metadata.create_all(bind=sync_engine)
         return
 
-    existing_cols = {c["name"] for c in inspector.get_columns("events")}
+    existing_cols = {c["name"] for c in inspector.get_columns("processed-events")}
     required_cols = {
         "source": "VARCHAR",
         "url": "VARCHAR",
@@ -258,7 +258,7 @@ def call_groq_brief(events: List[Event], focus_event: Optional[Event]) -> Option
                     {
                         "focus_event": focus_payload,
                         "event_count": len(events),
-                        "events": context_rows,
+                        "processed-events": context_rows,
                     }
                 ),
             },
@@ -506,7 +506,7 @@ async def consume_events_async():
     while True:
         consumer = None
         try:
-            consumer = get_async_consumer("events")
+            consumer = get_async_consumer("processed-events")
             await consumer.start()
             logger.info("Async Kafka consumer created and started successfully")
 

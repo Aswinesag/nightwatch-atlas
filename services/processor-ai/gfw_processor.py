@@ -120,7 +120,7 @@ def main():
             event = process_vessel(vessel)
             if not event:
                 continue
-            producer.send("events", event)
+            producer.send("processed-events", event)
             producer.flush()
     except KeyboardInterrupt:
         logger.info("GFW processor interrupted")

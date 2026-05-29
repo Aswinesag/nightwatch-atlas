@@ -418,7 +418,7 @@ def run():
                 for pulse in pulses[:15]:  # Limit to top 15 threats
                     event = convert_to_threat_event(pulse)
                     if event:
-                        producer.send("raw.otx", event)
+                        producer.send("raw-events", event)
                         processed_count += 1
                         message_count += 1
                         logger.info(f"Threat: {event['title'][:50]}... - Risk: {event['risk']:.2f}")

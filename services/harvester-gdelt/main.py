@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 # Configure logging
 logger = get_logger("harvester-gdelt")
 
-TOPIC = "raw.gdelt"
+TOPIC = "raw-events"
 REQUEST_TIMEOUT_SECONDS = int(os.getenv("GDELT_REQUEST_TIMEOUT", "20"))
 POLL_INTERVAL_SECONDS = int(os.getenv("GDELT_POLL_INTERVAL", "45"))
 MAX_RECORDS = int(os.getenv("GDELT_MAX_RECORDS", "12"))

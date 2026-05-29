@@ -15,7 +15,7 @@ from datetime import datetime
 # Configure logging
 logger = get_logger("processor-opensky")
 
-consumer = get_consumer("raw.opensky", group_id="opensky-processor-group")
+consumer = get_consumer("raw-events", group_id="opensky-processor-group")
 producer = get_producer()
 
 
@@ -116,7 +116,7 @@ def main():
                 
                 event = process_aircraft_data(aircraft_data)
                 if event:
-                    producer.send("events", event)
+                    producer.send("processed-events", event)
                     producer.flush()
                     logger.info(f"Processed aircraft event - Type: {event['type']}, Risk: {event['risk']:.2f}")
                 
