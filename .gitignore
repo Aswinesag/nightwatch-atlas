@@ -72,3 +72,9 @@ Thumbs.db
 # -----------------------------
 docker-compose.override.yml
 
+# Keep Kafka SSL certificates in git for deployment
+!certs/ca.pem
+!certs/service.key
+!certs/service.cert
+
+
