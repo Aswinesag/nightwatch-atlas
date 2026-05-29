@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 # Copy shared packages including schema and messaging library
 COPY packages /app/packages
+COPY certs /app/certs
 
 # Define build argument for the specific service path (e.g. services/processor-ai or apps/control-plane)
 ARG SERVICE_PATH

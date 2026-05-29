@@ -13,6 +13,7 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY packages /app/packages
+COPY certs /app/certs
 COPY services/harvester-ucdp /app/services/harvester-ucdp
 
 WORKDIR /app/services/harvester-ucdp

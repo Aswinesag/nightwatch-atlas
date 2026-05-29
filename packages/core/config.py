@@ -4,6 +4,14 @@ from dotenv import load_dotenv
 # Load environment variables from .env if present
 load_dotenv()
 
+def resolve_path(path_val):
+    if not path_val:
+        return None
+    if os.path.isabs(path_val):
+        return path_val
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.abspath(os.path.join(project_root, path_val))
+
 # Bootstrap certificates from env contents if available
 def _bootstrap_certs():
     ca_pem = os.getenv("KAFKA_CA_PEM")
@@ -20,18 +28,21 @@ def _bootstrap_certs():
             with open(ca_path, "w", encoding="utf-8") as f:
                 f.write(ca_pem.strip() + "\n")
             os.environ["KAFKA_SSL_CA_LOCATION"] = ca_path
+            print(f"[config] Dynamically bootstrapped KAFKA_CA_PEM to: {ca_path}", flush=True)
             
         if service_cert:
             cert_path = os.path.join(certs_dir, "service.cert")
             with open(cert_path, "w", encoding="utf-8") as f:
                 f.write(service_cert.strip() + "\n")
             os.environ["KAFKA_SSL_CERTFILE"] = cert_path
+            print(f"[config] Dynamically bootstrapped KAFKA_SERVICE_CERT to: {cert_path}", flush=True)
             
         if service_key:
             key_path = os.path.join(certs_dir, "service.key")
             with open(key_path, "w", encoding="utf-8") as f:
                 f.write(service_key.strip() + "\n")
             os.environ["KAFKA_SSL_KEYFILE"] = key_path
+            print(f"[config] Dynamically bootstrapped KAFKA_SERVICE_KEY to: {key_path}", flush=True)
 
 _bootstrap_certs()
 
@@ -72,25 +83,30 @@ class Config:
             raise ValueError(f"[{service_name}] KAFKA_BOOTSTRAP_SERVERS is required but not configured.")
         
         if cls.KAFKA_SECURITY_PROTOCOL == "SSL":
-            if not cls.KAFKA_SSL_CA_LOCATION or not os.path.exists(cls.KAFKA_SSL_CA_LOCATION):
+            ca_path = resolve_path(cls.KAFKA_SSL_CA_LOCATION)
+            cert_path = resolve_path(cls.KAFKA_SSL_CERTFILE)
+            key_path = resolve_path(cls.KAFKA_SSL_KEYFILE)
+
+            if not ca_path or not os.path.exists(ca_path):
                 raise ValueError(
                     f"[{service_name}] KAFKA_SECURITY_PROTOCOL is set to SSL, but KAFKA_SSL_CA_LOCATION "
-                    f"file is missing or does not exist: {cls.KAFKA_SSL_CA_LOCATION}"
+                    f"file is missing or does not exist: {cls.KAFKA_SSL_CA_LOCATION} (resolved: {ca_path})"
                 )
-            if not cls.KAFKA_SSL_CERTFILE or not os.path.exists(cls.KAFKA_SSL_CERTFILE):
+            if not cert_path or not os.path.exists(cert_path):
                 raise ValueError(
                     f"[{service_name}] KAFKA_SECURITY_PROTOCOL is set to SSL, but KAFKA_SSL_CERTFILE "
-                    f"file is missing or does not exist: {cls.KAFKA_SSL_CERTFILE}"
+                    f"file is missing or does not exist: {cls.KAFKA_SSL_CERTFILE} (resolved: {cert_path})"
                 )
-            if not cls.KAFKA_SSL_KEYFILE or not os.path.exists(cls.KAFKA_SSL_KEYFILE):
+            if not key_path or not os.path.exists(key_path):
                 raise ValueError(
                     f"[{service_name}] KAFKA_SECURITY_PROTOCOL is set to SSL, but KAFKA_SSL_KEYFILE "
-                    f"file is missing or does not exist: {cls.KAFKA_SSL_KEYFILE}"
+                    f"file is missing or does not exist: {cls.KAFKA_SSL_KEYFILE} (resolved: {key_path})"
                 )
         
         if service_name == "control-plane":
             if not cls.DATABASE_URL:
                 raise ValueError("[control-plane] DATABASE_URL is required but not configured.")
+
 
 # Instantiate global config
 config = Config
